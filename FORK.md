@@ -45,12 +45,15 @@ so it works with any TTS output. Voice choice is not constrained by the avatar.
 | --- | --- | --- | --- |
 | Brain | **Ollama** (`localhost:11434/v1/`) | Already installed and running here; zero cost, offline, no key | decided |
 | Brain model | Q4_K_M 12–14B daily; keep the 27B IQ2 as fallback | 27B at IQ2_M is the most lossy quant tier — slow and mushy for spoken chat on 16 GB | to pull |
-| Voice out | **AivisSpeech** (JP) or **ElevenLabs** (EN) | Aivis = free, offline, `localhost:10101`. ElevenLabs = best English, paid | **open — needs language** |
-| Voice in | **Sherpaw** | Bundled models, no API key, offline | decided |
+| Voice out | **ElevenLabs** `eleven_multilingual_v2`, or **Microsoft/Azure Speech** `pl-PL` | The character speaks **Polish**. ElevenLabs lists `pl` among its 29 languages and carries the most character; Azure has the cheapest reliable `pl-PL` neural voices | **open — pick one** |
+| Voice in | **Whisper via OpenAI-compatible transcription, or Azure** | Sherpaw ships `zh`/`en` models only, so it cannot hear Polish. Voice input needs Polish-capable ASR, or none at all | **changed** |
 | Avatar | Live2D `hiyori` for dev, VRM for ship | Live2D is fastest to iterate; VRM gives full 3D presence | decided |
 
 Rejected: cloud LLM as the default (couples a companion that runs all day to a billing
-account); IndexTTS for now (needs a vLLM server, and there is no WSL on this machine).
+account); AivisSpeech and VOICEVOX (Japanese voices only — no use for Polish); IndexTTS
+(needs a vLLM server, and there is no WSL on this machine). The honest offline route for
+Polish is **Piper** `pl_PL` behind an OpenAI-compatible TTS endpoint, reached through the
+`openai-compatible-audio-speech` provider.
 
 ## Machine baseline (verified 2026-12-10)
 
@@ -69,20 +72,23 @@ account); IndexTTS for now (needs a vLLM server, and there is no WSL on this mac
 This decides whether the fork survives six months.
 
 - `main` is a **read-only mirror of upstream**. Never commit to it.
-- All work lands on `dev`; features branch from `dev`.
-- `origin` = our fork, `upstream` = `moeru-ai/airi`.
-- Sync weekly; rebase `dev` so upstream merges stay trivial.
+- All work lands on `companion`; features branch from `companion`.
+- `origin` = `macieqzz/airi`, `upstream` = `moeru-ai/airi`.
+- Sync weekly; rebase `companion` so upstream merges stay trivial.
+- GitHub refuses a branch named `dev` on this fork with `directory file conflict`, while the
+  same commit pushes fine as `companion`. Do not rename it back.
 
 ```powershell
-# one-time
-git remote rename origin upstream      # done
-gh repo fork moeru-ai/airi --clone=false
-git remote add origin https://github.com/<owner>/airi.git
+# one-time (done)
+git remote rename origin upstream
+gh repo fork moeru-ai/airi --clone=false     # created macieqzz/airi
+git remote add origin https://github.com/macieqzz/airi.git
+git push -u origin companion
 
 # weekly
 git fetch upstream
 git switch main && git merge --ff-only upstream/main
-git switch dev && git rebase main
+git switch companion && git rebase main
 ```
 
 Rules that keep rebases cheap:
