@@ -134,11 +134,15 @@ Desktop app:
 
 ```powershell
 cd C:\Users\mcqz\src\airi
-pnpm run dev:tamagotchi     # install-electron && electron-vite dev
+pnpm run dev:tamagotchi     # install-electron && electron-vite dev  (dev mode, HMR, 5173)
+pnpm -F @proj-airi/stage-tamagotchi start   # production bundle, no dev server
 ```
 
-Renderer on `http://localhost:5173`. First launch may 404 `pages/index.vue` while Vite's
-optimizer runs — relaunch once.
+Dev mode serves the renderer from `http://localhost:5173`; first launch may 404
+`pages/index.vue` while Vite's optimizer runs — relaunch once. `start` runs
+`electron-vite preview`, which **rebuilds and then loads `out/bundle/renderer/index.html`
+from disk** — no Vite server, no HMR, no DevTools, no port 5173. Takes ~45s to come up
+because the rebuild runs first. For an installable `AIRI Setup.exe`, use `pnpm run build:win`.
 
 ## Milestones
 
