@@ -1,54 +1,85 @@
-# Fork Plan — AIRI-based AI companion (Windows-first)
+# Fork plan — AI companion (AIRI base, Windows-first)
 
-Goal: ship a desktop AI companion with a VRM/Live2D avatar, TTS voice, and Windows
-computer control, built on [moeru-ai/airi](https://github.com/moeru-ai/airi) (MIT).
+Ship a desktop AI companion: avatar (VRM/Live2D), speech in and out, and Windows computer
+control. Built on [moeru-ai/airi](https://github.com/moeru-ai/airi) (MIT).
 
-Upstream pin: `3f651a6a5` (`main`, `@proj-airi/stage-tamagotchi@0.16.0`).
+Upstream pin: `3f651a6a5` — `main`, `@proj-airi/stage-tamagotchi@0.16.0`.
+
+**Status 2026-12-10:** M0 complete. The desktop app builds and runs on this machine with a
+rendering Live2D avatar, tray icon and live renderer. Next blocking decision is the voice.
 
 ## What we inherit (do not rebuild)
 
-- **Desktop shell** — `apps/stage-tamagotchi`: Electron via `electron-vite`, multi-window
+- **Desktop shell** — `apps/stage-tamagotchi`: Electron via `electron-vite`, eight windows
   (main / chat / settings / spotlight / caption / controls-menu / workspace / beat-sync),
   tray, global shortcuts, auto-update scaffolding.
 - **Avatars** — VRM via `packages/stage-ui-three`, Live2D via `packages/stage-ui-live2d`,
-  plus MMD/Spine/tachie lanes. Sample `AvatarSample_A/B.vrm` and the Live2D `hiyori`
-  models auto-download into `packages/stage-ui/src/assets` on first dev run.
-- **Voice** — TTS, ASR, lipsync and audio pipeline across `packages/pipelines-audio`,
-  `packages/model-driver-lipsync`, `packages/stage-ui/src/stores/providers/`.
-- **Chat + memory** — `packages/stage-ui` stores, `packages/core-agent`, `packages/memory-pgvector`.
+  plus MMD / Spine / tachie lanes. Sample `AvatarSample_A/B.vrm` and Live2D `hiyori`
+  auto-download into `packages/stage-ui/src/assets` on first dev run.
+- **Voice** — ~60 provider definitions in `packages/provider-inference/src/providers/`
+  (cloud + local), audio pipeline in `packages/pipelines-audio`, mouth shapes in
+  `packages/model-driver-lipsync`.
+- **Chat + memory** — `packages/stage-ui` stores, `packages/core-agent`,
+  `packages/memory-pgvector`.
 - **Desktop control** — `services/computer-use-mcp` with a real policy layer
-  (`approvalMode`, `allowApps`/`denyApps`, `allowedBounds`, `maxOperations`, audit session root).
+  (`approvalMode`, `allowApps`/`denyApps`, `allowedBounds`, `maxOperations`, audit root).
 
-## What is missing for us (the actual work)
+Lipsync is amplitude- and vowel-driven (`packages/model-driver-lipsync/src/shared/wlipsync/`),
+so it works with any TTS output. Voice choice is not constrained by the avatar.
+
+## The gap we must close
 
 1. **No native Windows executor.** `services/computer-use-mcp/src/config.ts#parseExecutor`
-   accepts `macos-local | linux-x11 | auv | auv-wayland` and otherwise falls back to
-   `dry-run`. On Windows the only real path is `auv`, an external daemon + Windows Runner
-   selected via `COMPUTER_USE_EXECUTOR=auv`. There is no in-process Win32 implementation.
-2. **Desktop computer-use is macOS-first.** `docs/desktop-lane-status.md` states the lane
-   direction as "macOS only". Treat Windows behaviour as unproven until measured.
-3. **Persona/voice defaults** are generic; we want a specific character, voice and long-term
-   memory behaviour out of the box.
+   accepts `macos-local | linux-x11 | auv | auv-wayland` and silently falls back to
+   `dry-run` for anything else. On Windows the only real path is `auv` — an external daemon
+   plus Windows Runner, selected with `COMPUTER_USE_EXECUTOR=auv`. There is no in-process
+   Win32 implementation.
+2. **The desktop lane is macOS-first.** `docs/desktop-lane-status.md` states the direction as
+   "macOS only". Treat every Windows behaviour as unproven until measured.
+3. **Persona, voice and memory defaults are generic.** A fresh install must feel like a
+   specific character, not a framework demo.
+
+## Stack decisions
+
+| Layer | Choice | Rationale | Status |
+| --- | --- | --- | --- |
+| Brain | **Ollama** (`localhost:11434/v1/`) | Already installed and running here; zero cost, offline, no key | decided |
+| Brain model | Q4_K_M 12–14B daily; keep the 27B IQ2 as fallback | 27B at IQ2_M is the most lossy quant tier — slow and mushy for spoken chat on 16 GB | to pull |
+| Voice out | **AivisSpeech** (JP) or **ElevenLabs** (EN) | Aivis = free, offline, `localhost:10101`. ElevenLabs = best English, paid | **open — needs language** |
+| Voice in | **Sherpaw** | Bundled models, no API key, offline | decided |
+| Avatar | Live2D `hiyori` for dev, VRM for ship | Live2D is fastest to iterate; VRM gives full 3D presence | decided |
+
+Rejected: cloud LLM as the default (couples a companion that runs all day to a billing
+account); IndexTTS for now (needs a vLLM server, and there is no WSL on this machine).
+
+## Machine baseline (verified 2026-12-10)
+
+| | |
+| --- | --- |
+| CPU / GPU | RTX 5060 Ti, **16 311 MiB** VRAM, driver 621.24 |
+| Node / pnpm | 26.15.0 / 11.24.0 (repo-pinned; global 12 self-switches) |
+| Ollama | 0.40.21 running, one model: `Qwen3.8-27B-Heretic-Abliterated-Uncensored:IQ2_M` (10 GB) |
+| Absent | VOICEVOX, AivisSpeech, LM Studio, WSL, Docker |
+
+`Win32_VideoController.AdapterRAM` reports 4 GB on this card — 32-bit overflow. Trust
+`nvidia-smi`.
 
 ## Branch and upstream policy
 
-This is the part that determines whether the fork survives six months.
+This decides whether the fork survives six months.
 
 - `main` is a **read-only mirror of upstream**. Never commit to it.
-- All work lands on `dev` and feature branches cut from `dev`.
+- All work lands on `dev`; features branch from `dev`.
 - `origin` = our fork, `upstream` = `moeru-ai/airi`.
-- Sync weekly; keep `dev` rebased so upstream merges stay trivial.
+- Sync weekly; rebase `dev` so upstream merges stay trivial.
 
 ```powershell
-git remote rename origin upstream
-git remote add origin <our fork url>
-git fetch upstream
-git switch -c dev
-```
+# one-time
+git remote rename origin upstream      # done
+gh repo fork moeru-ai/airi --clone=false
+git remote add origin https://github.com/<owner>/airi.git
 
-Weekly sync:
-
-```powershell
+# weekly
 git fetch upstream
 git switch main && git merge --ff-only upstream/main
 git switch dev && git rebase main
@@ -57,9 +88,8 @@ git switch dev && git rebase main
 Rules that keep rebases cheap:
 
 - Touch upstream files as little as possible; prefer new files in existing folders.
-- Keep custom code in clearly-owned paths (see map below) so conflicts are rare.
 - Do not reformat or "fix" upstream code in passing.
-- One upstream-facing change per commit, so it can be cherry-picked or upstreamed.
+- One upstream-facing change per commit, so it can be cherry-picked or offered upstream.
 
 ## Where our work lands
 
@@ -67,50 +97,72 @@ Rules that keep rebases cheap:
 | --- | --- |
 | Windows executor | `services/computer-use-mcp/src/executors/win32-local.ts` (new) + one branch in `config.ts` |
 | Windows policy defaults | `services/computer-use-mcp/src/config.ts` |
-| Character / persona defaults | `packages/stage-ui/src/stores/` + `apps/stage-tamagotchi/src/renderer/` |
+| Character / persona | `packages/stage-ui/src/stores/` + `apps/stage-tamagotchi/src/renderer/` |
 | Voice defaults | `packages/stage-ui/src/stores/providers/` |
-| Windows packaging / brand | `apps/stage-tamagotchi/electron-builder` config, `build/` |
+| Windows packaging / brand | `apps/stage-tamagotchi` builder config, `build/` |
 | Desktop UX | `apps/stage-tamagotchi/src/renderer/pages/`, `layouts/` |
 
-Upstream conventions are documented in `AGENTS.md` — read it before any commit. UI work
-must follow `.agents/skills/enforce-rules-for-ui-motion/SKILL.md`; architecture decisions go
-in `docs/ai/adr/`.
+`AGENTS.md` holds upstream conventions — read it before committing. UI work follows
+`.agents/skills/enforce-rules-for-ui-motion/SKILL.md`. Decisions go in `docs/ai/adr/`.
 
-## Windows dev environment (verified on this machine)
+## Windows dev environment
 
-- Node 26.15.0, git 2.56.1, git-lfs 3.8.1, Rust 1.100.1, ~230 GB free.
-- pnpm **11.24.0** is required (`packageManager` field). A global pnpm 12 is fine — it
-  self-switches. Installed at `C:\Users\mcqz\AppData\Roaming\npm\pnpm.cmd`.
-- **Trap:** a stale nvm-windows symlink dir `C:\Users\mcqz\scoop\persist\nvm\.nodejs`
-  (contains `node.exe`, `pnpm.exe`) sits on `PATH` and breaks `pnpm exec` inside lifecycle
-  scripts with "No active Node.js version is configured". Strip it for any pnpm command:
+Two traps, both verified here.
+
+**1. A stale nvm shim poisons `PATH`.** `C:\Users\mcqz\scoop\persist\nvm\.nodejs` holds
+dangling `node.exe` / `pnpm.exe` shims, so any child process (pnpm lifecycle scripts, git
+hooks) dies with *"No active Node.js version is configured"*. Strip it per shell:
 
 ```powershell
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and $_ -notmatch 'scoop\\persist\\nvm' }) -join ';'
 ```
 
-- Root `postinstall` runs `simple-git-hooks` + `build:packages` (turbo, ~40 packages). If
-  it fails, run `pnpm run build:packages` directly; workspace `dist/` outputs are required
-  by `server-runtime`, `computer-use-mcp` and `cap-vite` bins.
+Permanently: drop that directory from the user `PATH`, or `nvm use 26.15.0`.
+
+**2. `postinstall` must succeed or the app breaks at runtime.** It runs `simple-git-hooks`
+plus `build:packages` (turbo, 40 projects). The `server-runtime`, `computer-use-mcp` and
+`cap-vite` bins ship `dist/` that the app needs. If install fails, run
+`pnpm run build:packages` directly and confirm 40/40 tasks.
+
+Desktop app:
+
+```powershell
+cd C:\Users\mcqz\src\airi
+pnpm run dev:tamagotchi     # install-electron && electron-vite dev
+```
+
+Renderer on `http://localhost:5173`. First launch may 404 `pages/index.vue` while Vite's
+optimizer runs — relaunch once.
 
 ## Milestones
 
 | # | Slice | Done when |
 | --- | --- | --- |
-| M0 | Baseline: fork cloned, deps installed, packages built, desktop app runs | window opens with a VRM avatar and chat UI |
-| M1 | Configure a provider + voice; confirm end-to-end reply with speech | she answers out loud, lips move |
-| M2 | Windows executor: in-process Win32 observation + input, replacing the AUV daemon dependency | "what is my battery?" and "open notepad" work without AUV |
-| M3 | Policy hardening for Windows: approval gate, path/app allowlists, audit log | destructive actions always prompt; log replayable |
-| M4 | Character: persona, default voice, memory behaviour, branding | a fresh install feels like our character |
-| M5 | Packaging: Windows installer, code signing, auto-update | someone else can install and run it |
+| **M0** | Baseline build | window opens, Live2D avatar renders, tray live — **done 2026-12-10** |
+| M1 | Voice loop | she answers out loud and her mouth moves, using Ollama + the chosen TTS |
+| M2 | Windows executor | "what's my battery?" and "open notepad" work with no AUV daemon |
+| M3 | Policy hardening | destructive actions always prompt; audit log is replayable |
+| M4 | Character | fresh install has our persona, voice, memory behaviour, branding |
+| M5 | Packaging | a stranger installs the Windows build and it updates itself |
+
+M1 steps: Settings → Providers → Ollama (default URL already correct) → pick model →
+add TTS provider → set it as the speech provider → send a message and confirm audio plus
+mouth movement. Then swap in a Q4_K_M model and compare latency.
+
+## Out of scope (for now)
+
+Mobile (`apps/stage-pocket`), web (`apps/stage-web`), the MMD/Spine/tachie avatar lanes,
+Steam distribution, hosted auth. All inherited; none are on the critical path.
 
 ## Risks
 
-- **Upstream velocity.** 5k+ commits; the desktop overlay lane is under active work and
-  `docs/desktop-lane-status.md` will go stale. Re-check before building on overlay internals.
-- **AUV dependency.** If `auv` is the only Windows path today, decide early between shipping
-  the daemon or writing the executor ourselves. Pin it, do not assume it stays stable.
-- **Model licensing.** Sample VRM/Live2D assets are for development only. Verify the licence
-  of any character shipped to users.
-- **Native deps on Windows.** `isolated-vm`, `electron-native-backdrop` and other modules
-  compile locally; CI must build on `windows-latest` or you will ship a broken installer.
+- **Upstream velocity.** 5k+ commits and an active desktop-overlay lane;
+  `docs/desktop-lane-status.md` will go stale. Re-read before building on overlay internals.
+- **AUV dependency.** If `auv` is the only Windows path today, decide early: ship the daemon
+  or write the executor. Pin it; assume nothing about its stability.
+- **Quantisation trap.** The installed 27B is 2-bit. Judge the product on a Q4 model, or
+  latency and coherence will both mislead.
+- **Asset licensing.** Sample VRM/Live2D assets are dev-only. Verify the licence of any
+  character shipped to users.
+- **Native deps.** `isolated-vm`, `electron-native-backdrop` and friends compile locally; CI
+  must build on `windows-latest` or the installer ships broken.
